@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Catan Dice — Statistics</title>
+  <style>
+    :root{
+      --bg:#0b1020; --text:#eef2ff; --muted:#b7c2ff; --accent:#7aa2ff;
+      --shadow: 0 12px 30px rgba(0,0,0,.35);
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      background: radial-gradient(1200px 600px at 50% 0%, #17245a 0%, var(--bg) 55%, #070b14 100%);
+      color:var(--text);
+      min-height:100vh;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:20px;
+    }
+    .app{
+      width:min(980px, 100%);
+      background: rgba(17,26,51,.75);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(122,162,255,.18);
+      border-radius:24px;
+      box-shadow: var(--shadow);
+      padding:24px;
+    }
+    header{
+      display:flex;
+      justify-content:space-between;
+      align-items:flex-start;
+      gap:14px;
+      flex-wrap:wrap;
+      margin-bottom:14px;
+    }
+    h1{margin:0; font-size: clamp(18px, 2.3vw, 26px);}
+    .subtitle{margin:6px 0 0; color:var(--muted); font-size:14px; line-height:1.35; max-width: 78ch;}
+    .top-actions{
+      display:flex;
+      gap:10px;
+      flex-wrap:wrap;
+      align-items:center;
+    }
+    .btn{
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      padding:12px 14px;
+      border-radius:16px;
+      text-decoration:none;
+      color: var(--text);
+      font-weight:900;
+      border:1px solid rgba(255,255,255,.12);
+      background: rgba(0,0,0,.18);
+      cursor:pointer;
+    }
+    .btn:hover{ border-color: rgba(122,162,255,.35); }
+    .card{
+      background: rgba(17,26,51,.85);
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius:20px;
+      padding:18px;
+      box-shadow: 0 10px 24px rgba(0,0,0,.25);
+    }
+    .meta{
+      display:flex;
+      justify-content:space-between;
+      gap:10px;
+      flex-wrap:wrap;
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 10px;
+    }
+    canvas{
+      width: 100%;
+      height: 420px;
+      border-radius:18px;
+      border: 1px solid rgba(255,255,255,.08);
+      background: rgba(0,0,0,.12);
+      display:block;
+    }
+    .table{
+      margin-top:14px;
+      width:100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+    .table th, .table td{
+      padding:10px 10px;
+      border-bottom: 1px solid rgba(255,255,255,.08);
+      text-align:right;
+    }
+    .table th:first-child, .table td:first-child{ text-align:left; }
+    .table th{ color: var(--muted); font-weight:900; text-transform:uppercase; letter-spacing:.2px; font-size:12px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div>
+        <h1>Statistics (last 100 rolls)</h1>
+        <p class="subtitle">
+          This chart shows the frequency of sums (2–12) computed from the last 100 stored results on this device/browser.
+        </p>
+      </div>
+      <div class="top-actions">
+        <a class="btn" href="index.html">Back to Dice</a>
+        <button class="btn" id="refreshBtn">Refresh</button>
+        <button class="btn" id="clearBtn">Clear History</button>
+      </div>
+    </header>
+
+    <div class="card">
+      <canvas id="chart" width="980" height="420" aria-label="Statistics chart" role="img"></canvas>
+
+      <div class="meta">
+        <div id="countInfo">Stored rolls: 0 / 100</div>
+        <div id="lastInfo">Last roll: —</div>
+      </div>
+
+      <table class="table" aria-label="Frequency table">
+        <thead>
+          <tr>
+            <th>Sum</th>
+            <th>Count</th>
+            <th>Percent</th>
+          </tr>
+        </thead>
+        <tbody id="freqBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+<script>
+(() => {
+  "use strict";
+
+  const STORAGE_KEY = "catanDice.rolls.v1";
+  const MAX_ROLLS = 100;
+
+  const canvas = document.getElementById("chart");
+  const ctx = canvas.getContext("2d");
+
+  const countInfoEl = document.getElementById("countInfo");
+  const lastInfoEl = document.getElementById("lastInfo");
+  const freqBodyEl = document.getElementById("freqBody");
+
+  const refreshBtn = document.getElementById("refreshBtn");
+  const clearBtn = document.getElementById("clearBtn");
+
+  function loadRolls() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return [];
+      const data = JSON.parse(raw);
+      if (!Array.isArray(data)) return [];
+      return data.filter(r => r && Number.isInteger(r.sum) && r.sum >= 2 && r.sum <= 12).slice(-MAX_ROLLS);
+    } catch {
+      return [];
+    }
+  }
+
+  function formatTime(ts) {
+    try {
+      const d = new Date(ts);
+      return d.toLocaleString([], {year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit"});
+    } catch {
+      return "";
+    }
+  }
+
+  function computeFreq(rolls) {
+    const freq = {};
+    for (let s = 2; s <= 12; s++) freq[s] = 0;
+    for (const r of rolls) freq[r.sum] += 1;
+    return freq;
+  }
+
+  function clearCanvas() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function drawChart(freq, total) {
+    clearCanvas();
+
+    // Layout
+    const W = canvas.width;
+    const H = canvas.height;
+
+    const padL = 60, padR = 20, padT = 20, padB = 55;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    // Background
+    ctx.fillStyle = "rgba(0,0,0,0.10)";
+    ctx.fillRect(0, 0, W, H);
+
+    // Axes
+    ctx.strokeStyle = "rgba(255,255,255,0.22)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, padT);
+    ctx.lineTo(padL, padT + plotH);
+    ctx.lineTo(padL + plotW, padT + plotH);
+    ctx.stroke();
+
+    const maxCount = Math.max(1, ...Object.values(freq));
+
+    // Y ticks
+    ctx.fillStyle = "rgba(255,255,255,0.75)";
+    ctx.font = "12px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+    const yTicks = 5;
+    for (let i = 0; i <= yTicks; i++) {
+      const v = Math.round((maxCount * i) / yTicks);
+      const y = padT + plotH - (plotH * i / yTicks);
+
+      ctx.strokeStyle = "rgba(255,255,255,0.10)";
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(255,255,255,0.70)";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(v), padL - 10, y);
+    }
+
+    // Bars (2..12)
+    const sums = [];
+    for (let s = 2; s <= 12; s++) sums.push(s);
+
+    const gap = 10;
+    const barW = (plotW - gap * (sums.length - 1)) / sums.length;
+
+    for (let i = 0; i < sums.length; i++) {
+      const s = sums[i];
+      const c = freq[s];
+      const barH = (c / maxCount) * plotH;
+
+      const x = padL + i * (barW + gap);
+      const y = padT + plotH - barH;
+
+      // bar fill
+      ctx.fillStyle = "rgba(122,162,255,0.85)";
+      ctx.fillRect(x, y, barW, barH);
+
+      // bar border
+      ctx.strokeStyle = "rgba(255,255,255,0.18)";
+      ctx.strokeRect(x, y, barW, barH);
+
+      // x labels
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText(String(s), x + barW/2, padT + plotH + 10);
+
+      // counts on top
+      ctx.fillStyle = "rgba(255,255,255,0.90)";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(String(c), x + barW/2, y - 6);
+    }
+
+    // Title in chart area
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.font = "14px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+    ctx.fillText(`Distribution of sums (n=${total})`, padL, padT);
+  }
+
+  function renderTable(freq, total) {
+    freqBodyEl.innerHTML = "";
+    for (let s = 2; s <= 12; s++) {
+      const c = freq[s];
+      const pct = total > 0 ? (100 * c / total) : 0;
+
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td style="text-align:left; font-weight:900;">${s}</td>
+        <td>${c}</td>
+        <td>${pct.toFixed(1)}%</td>
+      `;
+      freqBodyEl.appendChild(tr);
+    }
+  }
+
+  function renderAll() {
+    const rolls = loadRolls();
+    const total = rolls.length;
+    const freq = computeFreq(rolls);
+
+    countInfoEl.textContent = `Stored rolls: ${total} / ${MAX_ROLLS}`;
+    if (total > 0) {
+      const last = rolls[total - 1];
+      lastInfoEl.textContent = `Last roll: ${last.d1} + ${last.d2} = ${last.sum} at ${formatTime(last.t)}`;
+    } else {
+      lastInfoEl.textContent = "Last roll: —";
+    }
+
+    drawChart(freq, total);
+    renderTable(freq, total);
+  }
+
+  refreshBtn.addEventListener("click", renderAll);
+
+  clearBtn.addEventListener("click", () => {
+    localStorage.removeItem(STORAGE_KEY);
+    renderAll();
+  });
+
+  // init
+  renderAll();
+})();
+</script>
+</body>
+</html>
